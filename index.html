@@ -47,7 +47,7 @@ function render(){if(!ready)return;
  let h='';
  if(tab==='s'){const A={...AREAS};Object.values(S.areas).forEach(a=>A[a.name]=a.cols);if(!A[area])area='Z1F';
   h=`<div class="row">${Object.keys(A).map(a=>`<button data-area="${esc(a)}" class="${a===area?'on':''}">${esc(a)}</button>`).join('')}</div><small>左右滑動看各排，點格子登錄棧板。數字為箱數。</small><div class="map">`+
-  A[area].split(',').map((n,c)=>`<div class="col"><small>${c+1}排</small>`+Array.from({length:+n},(_,r)=>{const l=`S|${area}|${c+1}|${r+1}`,a=at(l);return `<button class="slot ${a.length?'f':''}" data-loc="${esc(l)}">${c+1}-${r+1}${a.length?`<b>${sum(a)}</b>${esc(a.map(x=>x[1].tube).join(' '))}`:''}</button>`}).join('')+'</div>').join('')+'</div>';}
+  A[area].split(',').map((n,c)=>`<div class="col"><small>${c+1}排</small>`+Array.from({length:+n},(_,r)=>{const l=`S|${area}|${c+1}|${r+1}`,a=at(l);return `<button class="slot ${a.length?'f':''}" style="${a.some(x=>x[1].tube==='待確認')?'border-color:var(--w);border-style:dashed':''}" data-loc="${esc(l)}">${c+1}-${r+1}${a.length?`<b>${sum(a)}</b>${esc(a.map(x=>x[1].tube).join(' '))}`:''}</button>`}).join('')+'</div>').join('')+'</div>';}
  if(tab==='m'){const ms=machines();h=`<div class="row">${[...new Set(ms.map(m=>m.floor))].sort().map(f=>`<button data-floor="${esc(f)}" class="${f===floor?'on':''}">${esc(f)}</button>`).join('')}<button data-mc="">新增機台</button></div>`+
   ms.filter(m=>m.floor===floor).map(m=>{const a=at('M|'+m.id);return `<div class="card ${m.on?'':'off'}"><b>${esc(m.no)} ${esc(m.side)}面</b> ${m.on?'開機中':'停機'}<div>${esc(tn(m.tube))}　<small>批號 ${esc(m.lot||'-')}</small></div><small>線上 ${f1(online(m))} 箱，邊箱 ${sum(a)} 箱</small><div class="row"><button data-mc="${esc(m.id)}">機台設定</button><button class="p" data-loc="M|${esc(m.id)}" ${m.on?'':'disabled'}>盤點邊箱</button></div></div>`}).join('');}
  if(tab==='a')h=analysis();
@@ -61,7 +61,7 @@ function calc(online_){const now=new Date();now.setHours(12,0,0,0);const R={};
  const g=(c,t)=>R[t+c]??={c,t,pal:0,line:0,ids:new Set()};
  Object.values(S.pallets).forEach(p=>{const r=g(p.tube,p.type);r.pal+=p.box;(p.mc||[]).forEach(i=>r.ids.add(i))});
  const ms=machines();ms.filter(m=>m.on&&m.tube).forEach(m=>{const r=g(m.tube,'生產中');r.ids.add(m.id);if(online_)r.line+=online(m)});
- return Object.values(R).map(r=>{r.total=f1(r.pal+r.line);if(r.t==='結批')return r;
+ return Object.values(R).map(r=>{r.total=f1(r.pal+r.line);if(r.t!=='生產中'||r.c==='待確認')return r;
   const u=ms.filter(m=>m.on&&m.use>0&&r.ids.has(m.id));r.use=f1(u.reduce((s,m)=>s+ +m.use,0));r.until='未填日用量或無開機機台';
   if(!u.length)return r;let left=r.pal+r.line;const d=new Date(now);
   for(let i=0;i<730;i++){const day=u.filter(m=>!m.end||new Date(m.end+'T12:00')>=d).reduce((s,m)=>s+ +m.use,0);
@@ -69,7 +69,8 @@ function calc(online_){const now=new Date();now.setHours(12,0,0,0);const R={};
    left-=day;if(left<=1e-9){r.days=f1(r.total/r.use);r.until=`可用至 ${d.getMonth()+1}/${d.getDate()}`;return r}d.setDate(d.getDate()+1)}
   r.until='超過兩年';return r})}
 let inc=1;
-function analysis(){const R=calc(inc);return `<label class="row"><input type="checkbox" id="inc" ${inc?'checked':''}> 生產中庫存包含機台線上紙管</label>`+['生產中','結批'].map(t=>{const a=R.filter(r=>r.t===t&&r.total>0).sort((x,y)=>t==='結批'?y.total-x.total:(x.days??1e9)-(y.days??1e9)),mx=Math.max(1,...a.map(r=>r.total));
+function analysis(){const R=calc(inc);const U=Object.values(S.pallets).filter(p=>p.tube==='待確認');
+ return (U.length?`<div class="card dg"><b>待確認 ${U.length} 板</b>（未列入下方統計）${U.map(p=>`<div>${esc(locName(p.loc))}　${p.box} 箱　${esc(p.type)}　${esc(p.memo)}</div>`).join('')}</div>`:'')+`<label class="row"><input type="checkbox" id="inc" ${inc?'checked':''}> 生產中庫存包含機台線上紙管</label>`+['生產中','結批','專案','呆滯'].map(t=>{const a=R.filter(r=>r.t===t&&r.c!=='待確認'&&r.total>0).sort((x,y)=>t!=='生產中'?y.total-x.total:(x.days??1e9)-(y.days??1e9)),mx=Math.max(1,...a.map(r=>r.total));
  return `<h2>${t}庫存　${f1(a.reduce((s,r)=>s+r.total,0))} 箱</h2>`+(a.map(r=>`<div class="card"><b>${esc(tn(r.c))}</b>　${r.total} 箱<div class="bar" style="width:${r.total/mx*100}%"></div>${t==='生產中'?`<div class="${r.days<=3?'dg':''}">${esc(r.until)}</div><small>日用 ${r.use} 箱${r.days!=null?`，約 ${r.days} 天`:''}，棧板 ${f1(r.pal)}／線上 ${f1(r.line)}</small>`:''}</div>`).join('')||'<small>還沒有資料，先到儲位或機台頁登錄。</small>')}).join('')}
 
 const X=id=>`<button class="xx" id="${id}" aria-label="關閉" autofocus>✕</button>`;
@@ -79,18 +80,19 @@ function sheet(){const c=cur,M=c.loc[0]==='M',m=M&&machines().find(m=>m.id===c.l
  if(M&&c.sp===undefined){c.sp=m.sp;c.per=m.per}
  $('#d').innerHTML=`${X('x')}<h2>${esc(locName(c.loc))}</h2>${at(c.loc).map(([id,p])=>`<div class="row"><button data-edit="${esc(id)}">${esc(tn(p.tube))}　${p.box}箱　${esc(p.type)}</button><button class="dg" data-del="${esc(id)}">刪除</button></div>`).join('')}
  <button id="pick" style="width:100%">${c.tube?esc(tn(c.tube)):'選擇紙管'}</button>
+ ${c.tube==='待確認'?`<input id="memo" placeholder="備註，例如 包膜看不到、在最底層" value="${esc(c.memo)}">`:''}
  ${M?'<small>機台邊箱數</small>':''}
  <div class="row"><button data-add="-1">−1</button><button data-add="-0.5">−0.5</button><input id="bx" type="number" step="0.5" min="0" inputmode="decimal" value="${c.box}" style="flex:1;width:80px;font-size:22px;text-align:center" aria-label="箱數"><button data-add="0.5">+0.5</button><button data-add="1">+1</button><button data-add="10">+10</button></div>
  ${M?`<div class="card"><b>機台上紙管</b>　<small>${esc(tn(m.tube||c.tube))}</small><div class="row"><label>安裝錠數<input data-o="sp" type="number" min="0" inputmode="numeric" value="${c.sp}"></label><label>每錠安裝紙管數<input data-o="per" type="number" min="0" inputmode="numeric" value="${c.per}"></label></div><div id="on"></div></div>`
- :`<div class="row">${['生產中','結批'].map(x=>`<button data-type="${x}" class="${c.type===x?'on':''}" style="flex:1">${x}</button>`).join('')}</div>
- ${c.type==='結批'?`<input id="lot" placeholder="結批批號" value="${esc(c.lot)}">`:`<small>生產機台（可複選，只列開機中）</small><div class="grid">${machines().filter(m=>m.on).sort((a,b)=>(b.tube===c.tube)-(a.tube===c.tube)).map(m=>`<label class="card"><input type="checkbox" data-ck="${esc(m.id)}" ${c.mc.includes(m.id)?'checked':''}> ${esc(m.id)}</label>`).join('')}</div>`}`}
+ :`<div class="row"><label>類別<select id="ty">${['生產中','結批','專案','呆滯'].map(x=>`<option ${c.type===x?'selected':''}>${x}</option>`).join('')}</select></label></div>
+ ${c.type==='呆滯'?'':c.type!=='生產中'?`<input id="lot" placeholder="${c.type==='結批'?'結批批號':'專案名稱或批號'}" value="${esc(c.lot)}">`:`<details><summary class="card">生產機台（可複選）▾　<small id="mcs">${esc(c.mc.join('、')||'尚未選')}</small></summary><div class="grid">${machines().filter(m=>m.on).sort((a,b)=>(b.tube===c.tube)-(a.tube===c.tube)).map(m=>`<label class="card"><input type="checkbox" data-ck="${esc(m.id)}" ${c.mc.includes(m.id)?'checked':''}> ${esc(m.id)}</label>`).join('')}</div></details>`}`}
  <div class="row"><button class="p" id="sv" style="flex:1">${M?'儲存':'儲存棧板'}</button></div>`;M&&stat()}
 function stat(){const c=cur,line=c.sp*c.per/54,side=at(c.loc).filter(([id])=>id!==c.eid).reduce((s,[,p])=>s+p.box,0)+c.box;
  $('#on').innerHTML=`${+c.sp} 錠 × ${+c.per} 支 = ${c.sp*c.per} 支<br>÷ 54 = <b>機台上約 ${f1(line)} 箱</b><br>加機台邊 ${f1(side)} 箱，合計 ${f1(line+side)} 箱`}
 let pq='',pc='',pt='',done;
 const color=n=>(n.match(/[白黑紅藍綠黃紫桔灰粉本青咖茶]/)||['他'])[0];
 const KIND={'條':n=>n.includes('條'),'三角':n=>n.includes('三角'),'點':n=>/點/.test(n.replace('大點','')),'大點':n=>n.includes('大點'),'塔':n=>n.includes('塔'),'星':n=>n.includes('星'),'直':n=>n.includes('直'),'曲':n=>n.includes('曲'),'字':n=>/字(?!塔)/.test(n),'其他':n=>!/條|三角|點|塔|星|直|曲|字/.test(n)};
-function picker(cb){done=cb;pq=pc=pt='';$('#pk').innerHTML=`${X('px')}<h2>選擇紙管</h2><input id="q" placeholder="或直接打代碼、名稱" style="clear:both"><div id="f1"></div><div id="f2"></div><div id="pg"></div>`;list();$('#pk').showModal()}
+function picker(cb,un){done=cb;pq=pc=pt='';$('#pk').innerHTML=`${X('px')}<h2>選擇紙管</h2>${un?'<button class="li p" data-tube="待確認" style="clear:both">看不到管色，先記「待確認」</button>':''}<input id="q" placeholder="或直接打代碼、名稱" style="clear:both"><div id="f1"></div><div id="f2"></div><div id="pg"></div>`;list();$('#pk').showModal()}
 function list(){const T=tubes(),inC=t=>!pc||(pc==='常用'?recent.includes(t.c):color(t.n)===pc),chip=(a,v,cur)=>`<button data-${a}="${v}" class="${cur===v?'on':''}">${v||'全部'}</button>`;
  $('#f1').innerHTML=`<small>① 主色</small><div class="row chips">${['','常用',...new Set(T.map(t=>color(t.n)))].map(v=>chip('pc',v,pc)).join('')}</div>`;
  $('#f2').innerHTML=`<small>② 花樣</small><div class="row chips">${['',...Object.keys(KIND).filter(k=>T.some(t=>inC(t)&&KIND[k](t.n)))].map(v=>chip('pt',v,pt)).join('')}</div>`;
@@ -104,7 +106,7 @@ function mcForm(id){const m=machines().find(m=>m.id===id)||{id:'',no:'',side:'A'
 function est(){const off=!cur.on;document.querySelector('[data-k=per]').disabled=off;$('#est').textContent=off?'停機中，不可輸入安裝紙管數':`線上紙管約 ${f1(cur.sp*cur.per/54)} 箱（${cur.sp} 錠 × ${cur.per} ÷ 54）`}
 
 async function exportX(){const W=XLSX.utils.book_new(),add=(n,a)=>XLSX.utils.book_append_sheet(W,XLSX.utils.json_to_sheet(a),n);
- add('棧板明細',Object.values(S.pallets).map(p=>({位置:locName(p.loc),紙管代碼:p.tube,紙管:tn(p.tube),箱數:p.box,類別:p.type,結批批號:p.type==='結批'?p.lot:'',生產機台:p.type==='結批'?'':p.mc.join('、'),盤點時間:p.time})));
+ add('棧板明細',Object.values(S.pallets).map(p=>({位置:locName(p.loc),紙管代碼:p.tube,紙管:tn(p.tube),箱數:p.box,類別:p.type,批號或專案:['結批','專案'].includes(p.type)?p.lot:'',生產機台:p.type==='生產中'?p.mc.join('、'):'',備註:p.tube==='待確認'?p.memo||'':'',盤點時間:p.time})));
  add('機台',machines().map(m=>({樓層:m.floor,機台:m.no,面:m.side,狀態:m.on?'開機中':'停機',紙管:m.tube?tn(m.tube):'',批號:m.lot,開機日期:m.start,預計關機:m.end,日用量:+m.use,錠數:m.sp,每錠紙管數:m.per,線上箱數:f1(online(m)),邊箱數:sum(at('M|'+m.id))})));
  add('庫存分析',calc(inc).map(r=>({類別:r.t,紙管:tn(r.c),棧板箱數:f1(r.pal),線上箱數:f1(r.line),合計:r.total,日用量:r.use??'',預估:r.until??''})));
  const data=new Blob([XLSX.write(W,{type:'array',bookType:'xlsx'})]),filename=`紙管盤點_${new Date().toLocaleDateString('sv')}.xlsx`;
@@ -117,19 +119,20 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
  if(d.del){if(b.textContent!=='確定刪除'){b.textContent='確定刪除';return}put('pallets',d.del,null);sheet();render()}
  if(d.add){cur.box=Math.max(0,cur.box+ +d.add);$('#bx').value=cur.box;cur.loc[0]==='M'&&stat()}
  if(d.type){cur.type=d.type;sheet()}
- if(id==='pick')picker(c=>{cur.tube=c;if(!cur.mc.length)cur.mc=machines().filter(m=>m.on&&m.tube===c).map(m=>m.id);sheet()});
+ if(id==='pick')picker(c=>{cur.tube=c;if(!cur.mc.length)cur.mc=machines().filter(m=>m.on&&m.tube===c).map(m=>m.id);sheet()},1);
  if(id==='mt')picker(c=>{cur.tube=c;$('#mt').textContent=tn(c)});
  if(d.tube){recent=[d.tube,...recent.filter(x=>x!==d.tube)].slice(0,12);$('#pk').close();done(d.tube)}
  if(d.pc!==undefined){pc=d.pc;pt='';pq=$('#q').value='';list()}if(d.pt!==undefined){pt=d.pt;pq=$('#q').value='';list()}if(id==='px')$('#pk').close();if(id==='x')$('#d').close();
  if(id==='sv'){const box=Math.round(cur.box*2)/2;const M=cur.loc[0]==='M';if(!cur.tube||(box<=0&&(!M||cur.eid))){b.textContent='請先選紙管並輸入箱數';return}
-  const {eid,sp,per,...p}=cur;if(M){const m=machines().find(m=>m.id===p.loc.slice(2));put('machines',m.id,{...m,sp:+sp,per:+per,tube:m.tube||p.tube});p.type='生產中';p.mc=[m.id];p.lot='';if(box<=0){$('#d').close();render();return}}p.box=box;p.time=new Date().toLocaleString('sv');if(!M)last={type:p.type,lot:p.lot,mc:p.mc};put('pallets',eid||'p'+Date.now()+Math.random().toString(36).slice(2,6),p);$('#d').close();render()}
+  const {eid,sp,per,...p}=cur;if(M){const m=machines().find(m=>m.id===p.loc.slice(2));put('machines',m.id,{...m,sp:+sp,per:+per,tube:m.tube||(p.tube==='待確認'?'':p.tube)});p.type='生產中';p.mc=[m.id];p.lot='';if(box<=0){$('#d').close();render();return}}p.box=box;p.time=new Date().toLocaleString('sv');if(!M)last={type:p.type,lot:p.lot,mc:p.mc};put('pallets',eid||'p'+Date.now()+Math.random().toString(36).slice(2,6),p);$('#d').close();render()}
  if(id==='ms'){const m=cur;if(!m.no||!m.floor){b.textContent='請填樓層與機台編號';return}m.id=m.id||m.no+m.side;m.sp=+m.sp;m.per=+m.per;m.use=+m.use;put('machines',m.id,m);floor=m.floor;$('#d').close();render()}
  if(id==='as'){const n=$('#an').value.trim().replace(/[\/|]/g,''),c=$('#ac').value.split(/[,，]/).map(Number).filter(x=>x>0&&x<50).join(',');if(n&&c){area=n;put('areas','a'+[...n].map(x=>x.codePointAt(0).toString(36)).join('-'),{name:n,cols:c});b.textContent='已儲存儲位'}}
  if(id==='ex')exportX();
  if(id==='clr'){if(b.textContent!=='確定全部清除'){b.textContent='確定全部清除';return}for(const k of Object.keys(S.pallets))await put('pallets',k,null);render()}});
-document.addEventListener('input',e=>{const t=e.target;if(t.id==='bx'){cur.box=Math.max(0,+t.value);cur.loc[0]==='M'&&stat()}if(t.dataset.o){cur[t.dataset.o]=Math.max(0,+t.value);stat()}if(t.id==='lot')cur.lot=t.value;if(t.id==='q'){pq=t.value;list()}
+document.addEventListener('input',e=>{const t=e.target;if(t.id==='bx'){cur.box=Math.max(0,+t.value);cur.loc[0]==='M'&&stat()}if(t.dataset.o){cur[t.dataset.o]=Math.max(0,+t.value);stat()}if(t.id==='lot')cur.lot=t.value;if(t.id==='memo')cur.memo=t.value;if(t.id==='q'){pq=t.value;list()}
  if(t.dataset.k){cur[t.dataset.k]=t.dataset.k==='on'?!!t.value:t.value;est()}});
-document.addEventListener('change',async e=>{const t=e.target;if(t.dataset.ck){cur.mc=cur.mc.filter(x=>x!==t.dataset.ck);if(t.checked)cur.mc.push(t.dataset.ck)}
+document.addEventListener('change',async e=>{const t=e.target;if(t.dataset.ck){cur.mc=cur.mc.filter(x=>x!==t.dataset.ck);if(t.checked)cur.mc.push(t.dataset.ck);$('#mcs').textContent=cur.mc.join('、')||'尚未選'}
+ if(t.id==='ty'){cur.type=t.value;cur.lot='';sheet()}
  if(t.id==='inc'){inc=t.checked?1:0;render()}
  const save=(c,o)=>put('tubes',encodeURIComponent(c).replace(/\./g,'_'),{c,...S.tubes[encodeURIComponent(c).replace(/\./g,'_')],...o});
  if(t.id==='ix'&&t.files[0]){const w=XLSX.read(await t.files[0].arrayBuffer()),rows=XLSX.utils.sheet_to_json(w.Sheets[w.SheetNames[0]],{header:1,raw:false}).slice(1);let n=0;
